@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<node name="/io/github/ipariparipa/stoker">
+  <interface name="io.github.ipariparipa.stoker.controller">
+    <method name="session_make">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="json" type="ay" direction="in"/>
+      <arg name="fields" type="a{sv}" direction="in" />
+      <arg name="floating" type="b" direction="in"/>
+    </method>
+    <method name="session_get_json">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="pretty" type="b" direction="in"/>
+      <arg name="json" type="ay" direction="out"/>
+    </method>
+    <method name="session_remove">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="session_list">
+      <arg name="filter" type="a{sv}" direction="in"/>
+      <arg name="sessions" type="aa{sv}" direction="out"/>
+    </method>
+    <method name="session_edit">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="json" type="ay" direction="in"/>
+      <arg name="fields" type="a{sv}" direction="in"/>
+    </method>
+    <method name="session_start">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="session_stop">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="arg" type="v" direction="in"/>
+    </method>
+    <method name="session_write">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="data" type="ay" direction="in"/>
+    </method>
+    <method name="session_get_property_schema">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="schema" type="a(ssass)" direction="out"/>
+    </method>
+    <method name="session_get_all_logs">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="entries" type="a(ixay)" direction="out"/>
+    </method>
+    <method name="session_clear_logs">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="session_subscribe">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="session_unsubscribe">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <signal name="session_log">
+      <arg name="name" type="s"/>
+      <arg name="entries" type="a(ixay)"/> <!-- channel, timepoint, text -->
+    </signal>
+  </interface>
+</node>

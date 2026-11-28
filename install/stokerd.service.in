@@ -1,0 +1,16 @@
+[Unit]
+Description=Stoker
+After=dbus.service network.target
+Wants=dbus.service
+
+[Service]
+Type=simple
+#User=
+#Group=
+WorkingDirectory=$$WORKINGDIR
+ExecStart=$$PREFIX/$$BINDIR/stokerd --config $$PREFIX/etc/stokerd.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

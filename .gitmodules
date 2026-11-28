@@ -1,0 +1,6 @@
+[submodule "metacall"]
+	path = metacall
+	url = ../metacall.git
+[submodule "openapi_cpp_helper"]
+	path = openapi_cpp_helper
+	url = ../openapi_cpp_helper.git
