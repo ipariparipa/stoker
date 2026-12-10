@@ -241,7 +241,7 @@ struct process::_private
 
                     if(run_dir.empty())
                     {
-                        if (chdir(pw->pw_dir) != 0)
+                        if (::chdir(pw->pw_dir) == 0)
                             setenv("PWD", pw->pw_dir, 1);
                         else
                             std::cerr << "unexpected: chdir " << strerror(errno) << " : " << pw->pw_dir << std::endl;

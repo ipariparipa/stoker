@@ -18,20 +18,24 @@
 #ifndef UTILS_H
 #define UTILS_H
 
-#include "_serializer/string_type_id.h"
+#include "include/stoker/common.h"
 
 namespace stoker { namespace _utils
 {
+    struct string_hash_def
+    {
+        static constexpr string_hash_t begin = 14695981039346656037ull;
+        static constexpr string_hash_t mod = 1099511628211ull;
+    };
 
-    constexpr _serializer::string_type_id_t string_type(std::string_view s)
-    { return _serializer::string_type_id<14695981039346656037ull, 1099511628211ull>(s); }
+    constexpr string_hash_t string_type(std::string_view s)
+    { return string_hash<string_hash_def>(s); }
 
     template<typename T>
     constexpr std::string_view to_string(T v);
 
     template<typename EnumT>
     constexpr EnumT to_enum(std::string_view v);
-
 }}
 
 #endif // UTILS_H

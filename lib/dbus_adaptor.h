@@ -18,6 +18,8 @@
 #ifndef STOKER_DBUS_ADAPTOR_H
 #define STOKER_DBUS_ADAPTOR_H
 
+#include "include/stoker/common.h"
+
 #include <pwd.h>
 #include <sys/types.h>
 
@@ -49,6 +51,26 @@ sdbus::Variant to_variant<std::string_view>(const std::string_view & v)
 template<typename T>
 T from_variant (const sdbus::Variant & v)
 { return v.get<T>(); }
+
+template<>
+std::vector<std::string> from_variant<std::vector<std::string>>(const sdbus::Variant & v)
+{
+    if(v.containsValueOfType<std::string>())
+        return { v.get<std::string>() };
+    return v.get<std::vector<std::string>>();
+}
+
+template<>
+std::map<std::string, std::string> from_variant<std::map<std::string, std::string>>(const sdbus::Variant & v)
+{
+    if(v.containsValueOfType<sdbus::Struct<std::string, std::string>>())
+    {
+        auto p = v.get<sdbus::Struct<std::string, std::string>>();
+        return { { std::get<0>(p), std::get<1>(p) } };
+    }
+
+    return v.get<std::map<std::string, std::string>>();
+}
 
 template<>
 std::chrono::steady_clock::duration from_variant<std::chrono::steady_clock::duration>(const sdbus::Variant & v)
@@ -94,22 +116,17 @@ protected:
         ~dbus_exception() override = default;
     };
 
-    std::string detect_user(bool * admin = nullptr)
+    user_t detect_user()
     {
         if(auto pwd = ::getpwuid(this->getObject().getCurrentlyProcessedMessage()->getCredsUid()))
-        {
-            if(admin)
-                *admin = pwd->pw_uid == 0;
-
-            return pwd->pw_name;
-        }
+            return { pwd->pw_name, pwd->pw_uid == 0 };
 
         throw dbus_exception(dbus_exception::kind_t::execution_error, "could detect user");
     }
 
 public:
     dbus_adaptor(sdbus::IConnection & conn)
-        : sdbus::AdaptorInterfaces<BaseAdaptorT>(conn, "/io/github/ipariparipa/stoker")
+        : sdbus::AdaptorInterfaces<BaseAdaptorT>(conn, "/org/codeberg/ipariparipa/stoker")
         , m_conn(conn)
     {
         this->registerAdaptor();

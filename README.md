@@ -12,18 +12,29 @@ To have a simple, minimized and flexible background process runner independently
 
 ## Dependencies
 - Linux
-- C++17, STL
+- C++20, STL
 - libsdbus-1
 - system d-bus
 - rapidjson
 - qmake (only for build)
 
-## Build
+## Install
+### Build (QT6)
 ```bash
-git clone https://github.com/ipariparipa/stoker.git
+git clone https://codeberg.org/ipariparipa/stoker.git
 cd stoker
 git submodule update --init --recursive .
-qmake CONFIG+="STOKER_STATIC METACALL_STATIC"
+qmake6 CONFIG+="STOKER_STATIC METACALL_STATIC"
+make -j4
+sudo make install
+```
+
+### Build (QT5)
+```bash
+git clone https://codeberg.org/ipariparipa/stoker.git
+cd stoker
+git submodule update --init --recursive .
+qmake CONFIG+="STOKER_STATIC METACALL_STATIC" QMAKE_CXXFLAGS+=-std="c++2a"
 make -j4
 sudo make install
 ```
@@ -31,36 +42,8 @@ sudo make install
 ### Installing as a systemd unit
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable stoker
-sudo systemctl start stoker
-```
-
-### Add permission to your user to create and manage own session
-/etc/dbus-1/system.d/io.github.ipariparipa.stoker.conf
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE busconfig PUBLIC
- "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-
-    <policy user="root">
-        <allow own="io.github.ipariparipa.stoker"/>
-    </policy>
-
-    <policy user="my_user">
-        <allow own="io.github.ipariparipa.stoker"/>
-    </policy>
-
-    <policy context="default">
-        <allow send_destination="io.github.ipariparipa.stoker"
-               send_interface="org.freedesktop.DBus.Introspectable"/>
-
-        <allow send_destination="io.github.ipariparipa.stoker"
-               send_interface="io.github.ipariparipa.stoker.controller" />
-    </policy>
-
-</busconfig>
+sudo systemctl enable stokerd
+sudo systemctl start stokerd
 ```
 
 ## Examples
@@ -84,7 +67,7 @@ The Stokerfile is a simple json.
     "logging.saving_enabled":false
     "stopping.abort":false,
     "stopping.auto_abort_enabled":false,
-    "stopping.auto_abort_timeout":5000,
+    "stopping.auto_abort_timeout":5000
 }
 ```
 (Run `stoker info -s` to get more info about the keys.)
@@ -104,7 +87,7 @@ stoker launch my_bg_app -m ./start.sh --my_arg
 ### Queries
 #### Get list of your sessions
 ```bash
-stoker list -v
+stoker list
 ```
 
 #### Start monitoring of a session

@@ -1,7 +1,9 @@
 TEMPLATE = app
-CONFIG += console c++17
+CONFIG += console
 CONFIG -= app_bundle
 CONFIG -= qt
+
+CONFIG += c++20 strict_c++
 
 #QMAKE_CXXFLAGS += -std=c++2a
 

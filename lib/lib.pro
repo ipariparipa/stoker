@@ -1,9 +1,11 @@
 TEMPLATE = lib
-CONFIG += console c++17
+CONFIG += console
 CONFIG -= app_bundle
 CONFIG -= qt
 
-#QMAKE_CXXFLAGS += -std=c++2a
+CONFIG += c++20 strict_c++
+
+#QMAKE_CXXFLAGS += -std=c++20
 
 CONFIG += link_pkgconfig
 PKGCONFIG += sdbus-c++
@@ -34,17 +36,18 @@ SOURCES += \
 
 HEADERS += \
     dbus_adaptor.h \
+    include/stoker/common.h \
     include/stoker/controller.h \
     include/stoker/dbus_service.h \
     include/stoker/process.h \
     include/stoker/property.h \
     include/stoker/session.h \
+    include/stoker/session_properties.h \
     session_internal.h \
     utils.h
 
 INCLUDEPATH += \
     include \
-    cpp-httplib/ \
     ../metacall/lib/include \
 
 LIBS += \

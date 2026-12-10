@@ -18,7 +18,8 @@
 #ifndef STOKER_SESSION_H
 #define STOKER_SESSION_H
 
-#include "property.h"
+#include "common.h"
+#include "session_properties.h"
 
 #include "metacall/object.h"
 
@@ -28,42 +29,16 @@
 #include <map>
 #include <string_view>
 #include <variant>
-#include <stdexcept>
 
 namespace stoker
 {
-
-namespace constant
-{
-
-constexpr const char * property_user = "user";
-constexpr const char * property_command = "command";
-constexpr const char * property_run_dir = "run_dir";
-constexpr const char * property_env_var = "env_var";
-constexpr const char * property_starting_policy = "starting.policy";
-constexpr const char * property_watchdog_policy = "watchdog.policy";
-constexpr const char * property_watchdog_restart_delay = "watchdog.restart_delay";
-constexpr const char * property_stopping_abort = "stopping.abort";
-constexpr const char * property_stopping_auto_abort_enabled = "stopping.auto_abort_enabled";
-constexpr const char * property_stopping_auto_abort_timeout = "stopping.auto_abort_timeout";
-constexpr const char * property_logging_file = "logging.file";
-constexpr const char * property_logging_saving_enabled = "logging.saving_enabled";
-constexpr const char * property_logging_saving_interval = "logging.saving_interval";
-constexpr const char * property_log_cache_lines = "log_cache.lines";
-constexpr const char * property_log_cache_auto_clear_enabled = "log_cache.auto_clear_enabled";
-constexpr const char * property_log_cache_auto_clear_delay = "log_cache.auto_clear_delay";
-
-constexpr const char * property_type_watchdog_policy = "string:watchdog_policy";
-constexpr const char * property_type_starting_policy = "string:starting_policy";
-
-}
 
 class session : public metacall::object
 {
     struct _private;
     std::unique_ptr<_private> p;
 public:
-    session(bool floating, const std::shared_ptr<metacall::application> & app);
+    session(bool floating, const std::string & owner, const std::shared_ptr<metacall::application> & app);
     ~session() override;
 
     enum class io_channel_t
@@ -72,18 +47,6 @@ public:
         stdout,
         stderr,
         log = 100,
-    };
-
-    enum class watchdog_policy_t
-    {
-        none,
-        restart,
-    };
-
-    enum class starting_policy_t
-    {
-        manual,
-        auto_start,
     };
 
     enum class status_t
@@ -95,27 +58,39 @@ public:
     };
 
     bool floating() const;
+    std::string owner() const;
 
-    bool load(std::istream &, bool admin);
-    bool save(std::ostream &, bool pretty = false);
+    bool load(std::istream &, const user_t &);
+    bool save(std::ostream &, const user_t &, bool pretty = false);
 
     using property_t = std::variant<std::string, size_t, bool, std::vector<std::string>, std::map<std::string, std::string>,
                                     std::chrono::milliseconds, std::chrono::seconds,
                                     starting_policy_t, watchdog_policy_t>;
 
-    bool set_property(const std::string & name,  bool admin, const property_t &);
-    const property_t & get_property(const std::string & name);
+    bool check_property_setter(const std::string &name, const user_t & user) const;
+    bool set_property(const std::string & name, const user_t & user, const property_t &);
+    inline bool set_property(const std::string_view & name, const user_t & user, const property_t & v)
+    { return set_property(std::string{ name }, user, v); }
 
-    template<property_id_t id>
-    constexpr
-    const typename property<id>::type & get_property(std::string_view name)
+    const property_t & get_property(const std::string & name) const;
+
+    template<property_id id>
+    constexpr const typename property<id>::type & get_property(std::string_view name) const
     { return stoker::get_property<id>(get_property(std::string{ name })); }
+
+    template<property_id id>
+    constexpr const typename property<id>::type & get_property() const
+    { return stoker::get_property<id>(get_property(std::string{ id.str() })); }
+
+    bool for_each_properties(const user_t & user, std::function<bool(const std::string_view & name, const property_t & value)>) const;
+
+    bool for_each_properties(const user_t & user, std::function<bool(const std::string_view & name, const property_t & value, bool has_setter, const std::vector<property_t> & available, const std::string_view & description)>) const;
 
     void base_log_file(const std::string &);
 
     bool for_each_logs(std::function<bool(io_channel_t, std::chrono::system_clock::time_point, const std::string&)>) const;
     bool flush_logs();
-    bool clear_cached_logs();
+    void clear_cached_logs();
 
     bool activate();
     bool start();
@@ -134,23 +109,6 @@ public:
     void aborted();
     void error(const std::string & str);
 };
-
-template<> struct property<property_id(constant::property_user)> { using type = std::string; };
-template<> struct property<property_id(constant::property_command)> { using type = std::vector<std::string>; };
-template<> struct property<property_id(constant::property_run_dir)> { using type = std::string; };
-template<> struct property<property_id(constant::property_env_var)> { using type = std::map<std::string, std::string>; };
-template<> struct property<property_id(constant::property_starting_policy)> { using type = session::starting_policy_t; };
-template<> struct property<property_id(constant::property_watchdog_policy)> { using type = session::watchdog_policy_t; };
-template<> struct property<property_id(constant::property_watchdog_restart_delay)> { using type = std::chrono::milliseconds; };
-template<> struct property<property_id(constant::property_stopping_abort)> { using type = bool; };
-template<> struct property<property_id(constant::property_stopping_auto_abort_enabled)> { using type = bool; };
-template<> struct property<property_id(constant::property_stopping_auto_abort_timeout)> { using type = std::chrono::milliseconds; };
-template<> struct property<property_id(constant::property_logging_file)> { using type = std::string; };
-template<> struct property<property_id(constant::property_logging_saving_enabled)> { using type = bool; };
-template<> struct property<property_id(constant::property_logging_saving_interval)> { using type = std::chrono::milliseconds; };
-template<> struct property<property_id(constant::property_log_cache_lines)> { using type = size_t; };
-template<> struct property<property_id(constant::property_log_cache_auto_clear_enabled)> { using type = bool; };
-template<> struct property<property_id(constant::property_log_cache_auto_clear_delay)> { using type = std::chrono::seconds; };
 
 }
 

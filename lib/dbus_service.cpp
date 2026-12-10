@@ -311,7 +311,9 @@ class bus_manager : public metacall::object
         {
             m_connection = m_space == dbus_service::space_t::user ? sdbus::createSessionBusConnection(m_service_name) :
                            m_space == dbus_service::space_t::system ? sdbus::createSystemBusConnection(m_service_name) :
-                           sdbus::createDirectBusConnection( "/dev/null" );
+                           nullptr;
+            if(!m_connection)
+                return false;
 
             m_event_loop = std::make_unique<event_loop>(*m_connection, app());
 
@@ -366,9 +368,6 @@ public:
         m_event_loop.reset();
         m_connection.reset();
     }
-
-    // bool connected() const
-    // { return m_connection && m_connected; }
 
 //SIGNALES
     void connected(const dbus_service::conn_ref::ptr & conn)

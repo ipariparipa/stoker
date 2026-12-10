@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<node name="/io/github/ipariparipa/stoker">
-  <interface name="io.github.ipariparipa.stoker.controller">
+<node name="/org/codeberg/ipariparipa/stoker">
+  <interface name="org.codeberg.ipariparipa.stoker.controller">
     <method name="session_make">
       <arg name="name" type="s" direction="in"/>
       <arg name="json" type="ay" direction="in"/>
-      <arg name="fields" type="a{sv}" direction="in" />
+      <arg name="fields" type="a{sv}" direction="in" /> <!-- map{property, value} -->
       <arg name="floating" type="b" direction="in"/>
     </method>
     <method name="session_get_json">
@@ -16,13 +16,13 @@
       <arg name="name" type="s" direction="in"/>
     </method>
     <method name="session_list">
-      <arg name="filter" type="a{sv}" direction="in"/>
-      <arg name="sessions" type="aa{sv}" direction="out"/>
+      <arg name="filter" type="a{sv}" direction="in"/> <!-- field, value -->
+      <arg name="sessions" type="aa{sv}" direction="out"/> <!-- map{property, value}[] -->
     </method>
     <method name="session_edit">
       <arg name="name" type="s" direction="in"/>
       <arg name="json" type="ay" direction="in"/>
-      <arg name="fields" type="a{sv}" direction="in"/>
+      <arg name="fields" type="a{sv}" direction="in"/> <!-- map{property, value} -->
     </method>
     <method name="session_start">
       <arg name="name" type="s" direction="in"/>
@@ -37,11 +37,11 @@
     </method>
     <method name="session_get_property_schema">
       <arg name="name" type="s" direction="in"/>
-      <arg name="schema" type="a(ssass)" direction="out"/>
+      <arg name="schema" type="a(ssbavs)" direction="out"/> <!-- name, type_name, has_setter, available_values, description -->
     </method>
     <method name="session_get_all_logs">
       <arg name="name" type="s" direction="in"/>
-      <arg name="entries" type="a(ixay)" direction="out"/>
+      <arg name="entries" type="a(ixay)" direction="out"/> <!-- channel, timepoint, text_as_byte_array -->
     </method>
     <method name="session_clear_logs">
       <arg name="name" type="s" direction="in"/>

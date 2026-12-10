@@ -46,26 +46,26 @@ constexpr std::string_view to_string<session::status_t>(session::status_t v)
 }
 
 template<>
-constexpr std::string_view to_string<session::starting_policy_t>(session::starting_policy_t v)
+constexpr std::string_view to_string<starting_policy_t>(starting_policy_t v)
 {
     switch(v)
     {
-    case session::starting_policy_t::manual:
+    case starting_policy_t::manual:
         return "manual";
-    case session::starting_policy_t::auto_start:
+    case starting_policy_t::auto_start:
         return "auto_start";
     }
     return { };
 }
 
 template<>
-constexpr std::string_view to_string<session::watchdog_policy_t>(session::watchdog_policy_t v)
+constexpr std::string_view to_string<watchdog_policy_t>(watchdog_policy_t v)
 {
     switch(v)
     {
-    case session::watchdog_policy_t::none:
+    case watchdog_policy_t::none:
         return "none";
-    case session::watchdog_policy_t::restart:
+    case watchdog_policy_t::restart:
         return "restart";
     }
     return { };
@@ -73,30 +73,30 @@ constexpr std::string_view to_string<session::watchdog_policy_t>(session::watchd
 
 
 template<>
-constexpr session::starting_policy_t to_enum<session::starting_policy_t>(std::string_view v)
+constexpr starting_policy_t to_enum<starting_policy_t>(std::string_view v)
 {
     switch(string_type(v))
     {
     case string_type(""):
     case string_type("manual"):
-        return session::starting_policy_t::manual;
+        return starting_policy_t::manual;
     case string_type("auto_start"):
-        return session::starting_policy_t::auto_start;
+        return starting_policy_t::auto_start;
     }
 
     throw std::invalid_argument("invalid enum value");
 }
 
 template<>
-constexpr session::watchdog_policy_t to_enum<session::watchdog_policy_t>(std::string_view v)
+constexpr watchdog_policy_t to_enum<watchdog_policy_t>(std::string_view v)
 {
     switch(string_type(v))
     {
     case string_type(""):
     case string_type("none"):
-        return session::watchdog_policy_t::none;
+        return watchdog_policy_t::none;
     case string_type("restart"):
-        return session::watchdog_policy_t::restart;
+        return watchdog_policy_t::restart;
     }
 
     throw std::invalid_argument("invalid enum value");

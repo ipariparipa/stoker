@@ -33,17 +33,17 @@
 
 #include "_serializer/to_string.h"
 
-#include "stoker/property.h"
+#include "stoker/session_properties.h"
 
 namespace _dbus
 {
 
-class controller_proxy final : public sdbus::ProxyInterfaces<io::github::ipariparipa::stoker::controller_proxy>
+class controller_proxy final : public sdbus::ProxyInterfaces<org::codeberg::ipariparipa::stoker::controller_proxy>
 {
     std::vector<std::function<bool(const std::string& name, const std::vector<sdbus::Struct<int32_t, int64_t, std::vector<uint8_t>>>& entries)>> m_log_filters;
 
 public:
-    controller_proxy(sdbus::IConnection & conn) : ProxyInterfaces(conn, "io.github.ipariparipa.stoker", "/io/github/ipariparipa/stoker")
+    controller_proxy(sdbus::IConnection & conn) : ProxyInterfaces(conn, "org.codeberg.ipariparipa.stoker", "/org/codeberg/ipariparipa/stoker")
     { registerProxy(); }
 
     ~controller_proxy()
@@ -189,15 +189,13 @@ std::function<void()> finalizer;
 bool parse_setter(const std::string & sess_name, std::vector<std::string>::iterator & it, const std::vector<std::string>::iterator end, std::map<std::string, sdbus::Variant> & ret)
 {
     auto schema = ctrl->session_get_property_schema(sess_name);
-    std::map<std::string, const sdbus::Struct<std::string, std::string, std::vector<std::string>, std::string>&> schemap;
+    std::map<std::string, const sdbus::Struct<std::string, std::string, bool, std::vector<sdbus::Variant>, std::string>&> schemap;
     for(const auto & sch : schema)
-    {
-        if(std::get<1>(sch) == stoker::constant::property_type_string_list ||
-           std::get<1>(sch) == stoker::constant::property_type_string_map)
+        if(std::get<1>(sch) == stoker::constant::property_type_string_list.str() ||
+           std::get<1>(sch) == stoker::constant::property_type_string_map.str())
             schemap.insert({ std::get<0>(sch) + "{", sch });
         else
             schemap.insert({ std::get<0>(sch), sch });
-    }
 
     std::set<std::string> available;
 
@@ -228,35 +226,41 @@ bool parse_setter(const std::string & sess_name, std::vector<std::string>::itera
 
             if(auto sch_it = schemap.find(*it); sch_it != schemap.end())
             {
-                if(const auto & type = std::get<1>(sch_it->second); type.substr(0, type.find(':')) == stoker::constant::property_type_string)
-                    st = stat_t::string_field;
-                else if(type == stoker::constant::property_type_string_list)
+                const auto & type = std::get<1>(sch_it->second);
+                switch(stoker::property_hash(type.substr(0, type.find(':'))))
                 {
+                case stoker::constant::property_type_string:
+                    st = stat_t::string_field;
+                    break;
+                case stoker::constant::property_type_string_list:
                     st = stat_t::string_list;
                     string_list.clear();
-                }
-                else if(type == stoker::constant::property_type_string_map)
-                {
+                    break;
+                case stoker::constant::property_type_string_map:
                     st = stat_t::string_map;
                     string_map.clear();
-                }
-                else if(type == stoker::constant::property_type_boolean)
+                    break;
+                case stoker::constant::property_type_boolean:
                     st = stat_t::bool_field;
-                else if(type == stoker::constant::property_type_size)
+                    break;
+                case stoker::constant::property_type_size:
                     st = stat_t::size_field;
-                else if(type == stoker::constant::property_type_milliseconds)
+                    break;
+                case stoker::constant::property_type_milliseconds:
                     st = stat_t::msec_field;
-                else if(type == stoker::constant::property_type_seconds)
+                    break;
+                case stoker::constant::property_type_seconds:
                     st = stat_t::sec_field;
-                else if(type == stoker::constant::property_type_string_pair)
+                    break;
+                case stoker::constant::property_type_string_pair:
                     st = stat_t::string_pair;
-                else
-                {
+                    break;
+                default:
                     *err << "unsupported type: " + type << std::endl;
                     return false;
                 }
 
-                available = std::set<std::string>{ std::get<2>(sch_it->second).begin(), std::get<2>(sch_it->second).end() };
+                available = std::set<std::string>{ std::get<3>(sch_it->second).begin(), std::get<3>(sch_it->second).end() };
             }
             else
             {
@@ -336,53 +340,63 @@ void print_log_default(const std::string & sess, const sdbus::Struct<int32_t, in
 void print_log(const std::string & format, const std::string & sess, const sdbus::Struct<int32_t, int64_t, std::vector<uint8_t>> & log, std::ostream & out)
 {
     _utils::print_format(format, {
-                                     { "session", [sess]{ return sess; } },
-                                     { "channel:num", [log]{ return std::to_string(std::get<0>(log)); } },
-                                     { "channel:str", [log] () -> std::string {
-                                          switch(auto ch = std::get<0>(log))
-                                          {
-                                          case 0: return "in";
-                                          case 1: return "out";
-                                          case 2: return "err";
-                                          case 100: return "log";
-                                          default: return std::to_string(ch);
-                                          }
+        { "session", [sess]{ return sess; } },
+        { "channel:num", [log]{ return std::to_string(std::get<0>(log)); } },
+        { "channel:str", [log] () -> std::string {
+            switch(auto ch = std::get<0>(log))
+            {
+            case 0: return "in";
+            case 1: return "out";
+            case 2: return "err";
+            case 100: return "log";
+            default: return std::to_string(ch);
+            }
 
-                                          return { };
-                                      } },
-                                     { "timepoint:ns", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
-                                     { "timepoint:us", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
-                                     { "timepoint:ms", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
-                                     { "timepoint:s", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
-                                     { "timepoint:iso", [log]{ return _serializer::to_string(std::chrono::system_clock::time_point(std::chrono::system_clock::duration(std::get<1>(log)))); } },
-                                     { "text", [log]{ return std::string{ std::get<2>(log).begin(), std::get<2>(log).end() }; } },
-                                 }, out);
+            return { };
+        } },
+        { "timepoint:ns", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
+        { "timepoint:us", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
+        { "timepoint:ms", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
+        { "timepoint:s", [log]{ return std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::duration(std::get<1>(log))).count()); } },
+        { "timepoint:iso", [log]{ return _serializer::to_string(std::chrono::system_clock::time_point(std::chrono::system_clock::duration(std::get<1>(log)))); } },
+        { "text", [log]{ return std::string{ std::get<2>(log).begin(), std::get<2>(log).end() }; } },
+    }, out);
 }
 
 void print_list_simple(const std::vector<std::map<std::string, sdbus::Variant>> & list, std::ostream & out)
 {
     for(auto & s : list)
     {
+        std::string owner;
+        if(auto it = s.find("_owner"); it != s.end())
+            owner = it->second.get<std::string>();
+
         if(auto it = s.find("_name"); it != s.end())
-            out << it->second.get<std::string>() << std::endl;
+            out << (owner.empty() ? "(empty)" : owner) + "/" + it->second.get<std::string>();
         else
-            out << "(no name)" << std::endl;
+            out << (owner.empty() ? "(empty)" : owner) + "/" + "(no name)";
+
+        out << std::endl;
     }
 }
 
-void print_list_verbose(const std::vector<std::map<std::string, sdbus::Variant>> & list, std::ostream & out)
+void print_list_status(const std::vector<std::map<std::string, sdbus::Variant>> & list, std::ostream & out)
 {
     for(auto & s : list)
     {
-        if(auto it = s.find("floating"); it != s.end())
+        if(auto it = s.find("_floating"); it != s.end())
             out << std::left << std::setw(2) << (it->second.get<bool>() ? "f" : " ");
         else
             out << std::left << std::setw(2) << " ";
 
+        std::string owner;
+        if(auto it = s.find("_owner"); it != s.end())
+            owner = it->second.get<std::string>();
+
         if(auto it = s.find("_name"); it != s.end())
-            out << std::left << std::setw(24) << it->second.get<std::string>();
+            out << std::left << std::setw(24) << (owner.empty() ? "(empty)" : owner) + "/" + it->second.get<std::string>();
         else
-            out << std::left << std::setw(24) << "(no name)";
+            out << std::left << std::setw(24) << (owner.empty() ? "(empty)" : owner) + "/" + "(no name)";
 
         if(auto it = s.find("user"); it != s.end())
             out << std::left << std::setw(12) << it->second.get<std::string>();
@@ -392,7 +406,7 @@ void print_list_verbose(const std::vector<std::map<std::string, sdbus::Variant>>
         if(auto it = s.find("_status"); it != s.end())
             out << it->second.get<std::string>();
         else
-            out << "(no name)";
+            out << "(unknown)";
 
         out << std::endl;
     }
@@ -444,17 +458,22 @@ void print_list_long(const std::vector<std::map<std::string, sdbus::Variant>> & 
 {
     for(auto & s : list)
     {
+        std::string owner;
+        if(auto it = s.find("_owner"); it != s.end())
+            owner = it->second.get<std::string>();
+
         if(auto it = s.find("_name"); it != s.end())
-            out << it->second.get<std::string>() << std::endl;
+            out << (owner.empty() ? "(empty)" : owner) + "/" + it->second.get<std::string>();
         else
-            out << "(no name)" << std::endl;
+            out << (owner.empty() ? "(empty)" : owner) + "/" + "(no name)";
+
+        out << std::endl;
 
         for(const auto & f : s)
-            if(f.first != "_name")
-            {
-                out << "    " << f.first << ": ";
-                print_variant(f.second, out);
-            }
+        {
+            out << "    " << f.first << ": ";
+            print_variant(f.second, out);
+        }
     }
 }
 
@@ -495,21 +514,62 @@ bool start_monitoring(const std::string & name, const std::string & format, std:
     ctrl->session_subscribe(name);
 
     ctrl->add_log_filter([&out, name, format](const std::string& _name, const std::vector<sdbus::Struct<int32_t, int64_t, std::vector<uint8_t>>>& entries) mutable {
-        if(name == _name)
-        {
-            for(const auto & log : entries)
-                if(format.empty())
-                    print_log_default(name, log, out);
-                else
-                    print_log(format, name, log, out);
-            return true;
-        }
-
-        return false;
+        (void)_name;
+        for(const auto & log : entries)
+            if(format.empty())
+                print_log_default(name, log, out);
+            else
+                print_log(format, name, log, out);
+        return true;
     });
 
     finalizer = [name](){ ctrl->session_unsubscribe(name); };
     return true;
+}
+
+std::string to_string(const std::string & type_name, const sdbus::Variant & value)
+{
+    switch(stoker::property_hash(type_name.substr(0, type_name.find(':'))))
+    {
+    case stoker::constant::property_type_boolean:
+        return value.get<bool>() ? "true" : "false";
+    case stoker::constant::property_type_string:
+        return value.get<std::string>();
+    case stoker::constant::property_type_string_list:
+    {
+        std::string str;
+        for(const auto & s : value.get<std::vector<std::string>>())
+        {
+            if(!str.empty())
+                str += ", ";
+
+            str += s;
+        }
+        return str;
+    }
+    case stoker::property_id(stoker::constant::property_type_string_pair):
+    {
+        auto p = value.get<sdbus::Struct<std::string, std::string>>();
+        return std::get<0>(p) + "=" + std::get<1>(p);
+    }
+    case stoker::property_id(stoker::constant::property_type_string_map):
+    {
+        std::string str;
+        for(const auto & s : value.get<std::map<std::string, std::string>>())
+        {
+            if(!str.empty())
+                str += ", ";
+
+            str += s.first + "=" + s.second;
+        }
+        return str;
+    }
+    case stoker::property_id(stoker::constant::property_type_seconds):
+    case stoker::property_id(stoker::constant::property_type_milliseconds):
+        return std::to_string(value.get<int64_t>());
+    }
+
+    return { };
 }
 
 struct command
@@ -531,9 +591,12 @@ struct info final : command
     void help(std::ostream & out) final
     {
         out << std::left << std::setw(64) << "info <name> <args>" << "Retrieves information about the session." << std::endl;
-        out << std::left << std::setw(64) << "    -s|--schema" << "Shows the schema of available setting properties." << std::endl;
+        out << std::left << std::setw(64) << "    -s|--setter-schema" << "Shows the schema of properties able to set." << std::endl;
+        out << std::left << std::setw(64) << "    -s1" << "Same as \"--setter-schema\", but enumerates only the property names." << std::endl;
+        out << std::left << std::setw(64) << "    -g|--getter-schema" << "Shows the schema of properties able to get." << std::endl;
+        out << std::left << std::setw(64) << "    -g1" << "Same as --getter-schema, but enumerates only the property names." << std::endl;
         out << std::left << std::setw(64) << "    -p|--properties" << "Retrieves all the properties." << std::endl;
-        out << std::left << std::setw(64) << "    -v|--value <propererty>" << "Retrieves the actual status of the session." << std::endl;
+        out << std::left << std::setw(64) << "    -v|--value <propererty>" << "Retrieves the value of a property of the session." << std::endl;
     }
 
     run_stat_t run(std::vector<std::string>::iterator & begin, const std::vector<std::string>::iterator end, std::ostream & out) final
@@ -541,7 +604,10 @@ struct info final : command
         std::string name;
         std::string value;
         bool properties = false;
-        bool schema = false;
+        bool setter_schema = false;
+        bool setter_schema_1 = false;
+        bool getter_schema = false;
+        bool getter_schema_1 = false;
         enum class stat_t
         {
             none,
@@ -559,8 +625,14 @@ struct info final : command
                 }
                 else if(*it == "-p" || *it == "--properties")
                     properties = true;
-                else if(*it == "-s" || *it == "--schema")
-                    schema = true;
+                else if(*it == "-s" || *it == "--setter-schema")
+                    setter_schema = true;
+                else if(*it == "-s1")
+                    setter_schema_1 = true;
+                else if(*it == "-g" || *it == "--getter-schema")
+                    getter_schema = true;
+                else if(*it == "-g1")
+                    getter_schema_1 = true;
                 else if(*it == "-v" || *it == "--value")
                     st = stat_t::value;
                 else if(it == begin)
@@ -609,46 +681,62 @@ struct info final : command
             }
         }
 
-        if(schema)
+        if(setter_schema_1 || getter_schema_1)
         {
             for(const auto & sch : ctrl->session_get_property_schema(name))
-            {
-                using namespace stoker::constant;
+                if(getter_schema_1 || std::get<2>(sch))
+                    out << std::get<0>(sch) << std::endl;
+        }
+        else if(setter_schema || getter_schema)
+        {
+            for(const auto & sch : ctrl->session_get_property_schema(name))
+                if(getter_schema || std::get<2>(sch))
+                {
+                    using namespace stoker::constant;
 
-                std::stringstream ss;
-                ss << std::get<0>(sch);
+                    const auto & type = std::get<1>(sch);
 
-                if(const auto & type = std::get<1>(sch); type == property_type_string_list ||
-                                                         type == property_type_string_map)
-                    ss << "{";
+                    std::stringstream ss;
+                    ss << std::get<0>(sch);
 
-                ss << std::left << std::setw(32);
-                if(const auto & type = std::get<1>(sch); type == property_type_boolean)
-                    ss << " true|false";
-                else if(const auto & type = std::get<1>(sch); type.substr(0, type.find(':')) == property_type_string)
-                    ss << " <value>";
-                else if(const auto & type = std::get<1>(sch); type == property_type_string_list)
-                    ss << " <value>[ <value>...]";
-                else if(const auto & type = std::get<1>(sch); type == property_type_string_pair)
-                    ss << " <key>=<value>";
-                else if(const auto & type = std::get<1>(sch); type == property_type_string_map)
-                    ss << " <key>=<value>[ <key>=<value>...]";
-                else if(const auto & type = std::get<1>(sch); type == property_type_milliseconds)
-                    ss << " <value>";
-                else if(const auto & type = std::get<1>(sch); type == property_type_seconds)
-                    ss << " <value>";
-                else if(const auto & type = std::get<1>(sch); type == property_type_size)
-                    ss << " <value>";
+                    switch(stoker::property_hash(type))
+                    {
+                    case property_type_string_list:
+                    case property_type_string_map:
+                        ss << "{";
+                    }
 
-                if(const auto & type = std::get<1>(sch); type == property_type_string_list ||
-                                                         type == property_type_string_map)
-                    ss << " }";
+                    switch(stoker::property_hash(type.substr(0, type.find(':'))))
+                    {
+                    case property_type_boolean:
+                        ss << " true|false"; break;
+                    case property_type_string:
+                        ss << " <value>"; break;
+                    case property_type_string_list:
+                        ss << " <value>[ <value>...]"; break;
+                    case property_type_string_pair:
+                        ss << " <key>=<value>"; break;
+                    case property_type_string_map:
+                        ss << " <key>=<value>[ <key>=<value>...]"; break;
+                    case property_type_milliseconds:
+                    case property_type_seconds:
+                        ss << " <value>"; break;
+                    case property_type_size:
+                        ss << " <value>"; break;
+                    }
 
-                out << std::left << std::setw(64) << ss.str() << std::get<3>(sch) << std::endl;
+                    switch(stoker::property_hash(type))
+                    {
+                    case property_type_string_list:
+                    case property_type_string_map:
+                        ss << " }";
+                    }
 
-                for(const auto & e : std::get<2>(sch))
-                    out << std::setw(16) << std::string{ } << e << std::endl;
-            }
+                    out << std::left << std::setw(64) << ss.str() << std::get<4>(sch) << std::endl;
+
+                    for(const auto & e : std::get<3>(sch))
+                        out << std::setw(16) << std::string{ } << to_string(type, e) << std::endl;
+                }
         }
 
         return run_stat_t::done;
@@ -659,23 +747,25 @@ struct list final : command
 {
     void help(std::ostream & out) final
     {
-        out << std::left << std::setw(64) << "list|ls [<name>|<args>]" << "List of the existing sessions." << std::endl;
+        out << std::left << std::setw(64) << "list|ls [<name>|<args>]" << "Shows the existing sessions and its users with the actual status of them." << std::endl;
+        out << std::left << std::setw(64) << "    -o|--owner <ownerr>" << "Filter for session owner." << std::endl;
         out << std::left << std::setw(64) << "    -n|--name <name>" << "Filter for session name." << std::endl;
         out << std::left << std::setw(64) << "    -u|--user <user>" << "Filter for user." << std::endl;
         out << std::left << std::setw(64) << "    -s|--status <status>" << "Filter for status." << std::endl;
-        out << std::left << std::setw(64) << "    -v|--verbose" << "Detailed list" << std::endl;
-        out << std::left << std::setw(64) << "    -l|--long" << "Print all the known properties" << std::endl;
+        out << std::left << std::setw(64) << "    -l|--long" << "Print all the known properties of the sessions" << std::endl;
+        out << std::left << std::setw(64) << "    -1" << "Enumerates only the existing session names." << std::endl;
     }
 
     run_stat_t run(std::vector<std::string>::iterator & begin, const std::vector<std::string>::iterator end, std::ostream & out) final
     {
-        bool verbose = false;
         bool long_ = false;
+        bool short_ = false;
         std::map<std::string, sdbus::Variant> filter;
         enum class stat_t
         {
             none,
             name,
+            owner,
             user,
             status
         } st = stat_t::none;
@@ -689,10 +779,12 @@ struct list final : command
                     help(out);
                     return run_stat_t::done;
                 }
-                if(*it == "-v" || *it == "--verbose")
-                    verbose = true;
+                if(*it == "-1")
+                    short_ = true;
                 else if(*it == "-l" || *it == "--long")
                     long_ = true;
+                else if(*it == "-o" || *it == "--owner")
+                    st = stat_t::owner;
                 else if(*it == "-n" || *it == "--name")
                     st = stat_t::name;
                 else if(*it == "-u" || *it == "--user")
@@ -704,6 +796,8 @@ struct list final : command
                 else
                     goto ARG_ERROR;
                 break;
+            case stat_t::owner:
+                filter["owner"] = sdbus::Variant{ *it }; st = stat_t::none; break;
             case stat_t::name:
                 filter["name"] = sdbus::Variant{ *it }; st = stat_t::none; break;
             case stat_t::status:
@@ -721,10 +815,10 @@ struct list final : command
 
         if(long_)
             print_list_long(ctrl->session_list(filter), out);
-        else if(verbose)
-            print_list_verbose(ctrl->session_list(filter), out);
-        else
+        else if(short_)
             print_list_simple(ctrl->session_list(filter), out);
+        else
+            print_list_status(ctrl->session_list(filter), out);
 
         return run_stat_t::done;
     }
@@ -1486,12 +1580,12 @@ struct launch final : command
             name = _utils::string_hash(abs_path.string());
 
         fields["_dir_hint"] = sdbus::Variant{ abs_path.parent_path().string() };
-        fields["command"] = sdbus::Variant{ command };
-        fields["env_var"] = sdbus::Variant{ _utils::get_env() };
-        fields["run_dir"] = sdbus::Variant{ std::filesystem::current_path().string() };
+        fields[std::string{ stoker::constant::property_command.str() }] = sdbus::Variant{ command };
+        fields[std::string{ stoker::constant::property_env_var.str() }] = sdbus::Variant{ _utils::get_env() };
+        fields[std::string{ stoker::constant::property_run_dir.str() }] = sdbus::Variant{ std::filesystem::current_path().string() };
 
-        if(!fields.count("cache_log_lines"))
-            fields["cache_log_lines"] = sdbus::Variant{ size_t(100) };
+        if(std::string prop_name{ stoker::constant::property_log_cache_lines.str() }; !fields.count(prop_name))
+            fields[prop_name] = sdbus::Variant{ size_t(100) };
 
         if(auto ret = ctrl->session_list({ { "name", sdbus::Variant{ name } } }); ret.size())
         {
@@ -1716,7 +1810,7 @@ int main(int argc, char ** argv)
                     if(*it == n)
                     {
                         run_st = c.second->run(++it, args.end(), std::cout);
-                        break;
+                        goto RET;
                     }
             }
 
@@ -1727,6 +1821,7 @@ int main(int argc, char ** argv)
                 run_st = _cmd::command::run_stat_t::error;
             }
 
+        RET:
             switch(*run_st)
             {
             case _cmd::command::run_stat_t::done:

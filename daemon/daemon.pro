@@ -22,26 +22,34 @@ isEmpty(SYSTEMDDIR) {
 isEmpty(LOCALSTATEDIR) {
     LOCALSTATEDIR = /var
 }
+isEmpty(DBUSDIR) {
+    DBUSDIR = /etc/dbus-1/system.d
+}
 
 isEmpty(WORKINGDIR) {
-    WORKINGDIR = $$LOCALSTATEDIR/lib/stokerd
+    WORKINGDIR = "$$LOCALSTATEDIR/lib/stokerd"
 }
 
 QMAKE_SUBSTITUTES += ../install/stokerd.service.in
 
-unit.path = $$SYSTEMDDIR/system
+unit.path = "$$SYSTEMDDIR/system"
 unit.files = ../install/stokerd.service
 INSTALLS += unit
 
-config.path = $$PREFIX/etc
+dbus_conf.path = "$$DBUSDIR"
+dbus_conf.files = ../install/org.codeberg.ipariparipa.stoker.conf
+INSTALLS += dbus_conf
+
+config.path = "$$PREFIX/etc"
 config.files = ../install/stokerd.conf
 INSTALLS += config
 
-workdir.path = $$WORKINGDIR/sessions
-workdir.command = true
+workdir.path = "$$WORKINGDIR"
+workdir.commands = mkdir -p "$$WORKINGDIR"
+workdir.CONFIG += no_check_exist
 INSTALLS += workdir
 
-target.path = $$PREFIX/$$BINDIR
+target.path = "$$PREFIX/$$BINDIR"
 INSTALLS += target
 
 SOURCES += \

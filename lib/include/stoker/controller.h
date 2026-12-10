@@ -18,10 +18,13 @@
 #ifndef STOKER_CONTROLLER_H
 #define STOKER_CONTROLLER_H
 
+#include "common.h"
+
 #include "metacall/object.h"
 
 #include <memory>
 #include <functional>
+#include <string>
 
 namespace stoker
 {
@@ -39,19 +42,26 @@ public:
     bool load(std::istream &);
     bool save(std::ostream &);
 
-    bool save_session(const std::string & name);
+    struct session_name_t
+    {
+        std::string owner;
+        std::string name;
+    };
+
+    bool save_session(const user_t & user, const session_name_t & name);
 
     bool activate();
 
-    std::shared_ptr<session> remove_session(const std::string & name);
-    std::shared_ptr<session> remove_session(const std::string & user, const std::string & name);
-    bool add_session(const std::string & name, const std::shared_ptr<session> &);
+    std::shared_ptr<session> remove_session(const session_name_t & name);
+    std::shared_ptr<session> remove_session(const user_t & user, const session_name_t & name);
+    bool add_session(const session_name_t & name, const std::shared_ptr<session> &);
 
-    std::shared_ptr<session> get_session(const std::string & name);
-    std::shared_ptr<session> get_session(const std::string & user, const std::string & name);
+    std::shared_ptr<session> get_session(const session_name_t & name);
+    std::shared_ptr<session> get_session(const user_t & user, const session_name_t & name);
 
-    bool for_each_sessions(std::function<bool(const std::string & name, const std::shared_ptr<session> &)>) const;
-    bool for_each_sessions(const std::string & user, std::function<bool(const std::string & name, const std::shared_ptr<session> &)>) const;
+    bool for_each_sessions(std::function<bool(const session_name_t & name, const std::shared_ptr<session> &)>) const;
+    bool for_each_sessions(const user_t & user, std::function<bool(const session_name_t & name, const std::shared_ptr<session> &)>) const;
+    bool for_each_sessions(const user_t & user, const session_name_t & name, std::function<bool(const session_name_t & name, const std::shared_ptr<session> &)>) const;
 
     void do_exiting();
 

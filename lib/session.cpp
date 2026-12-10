@@ -61,11 +61,11 @@ bool from_value<std::chrono::seconds>(const value::ref & v, std::chrono::seconds
 }
 
 template<>
-bool from_value<stoker::session::starting_policy_t>(const value::ref & v, stoker::session::starting_policy_t & r)
+bool from_value<stoker::starting_policy_t>(const value::ref & v, stoker::starting_policy_t & r)
 {
     if(std::string str; from_value(v, str))
     {
-        r = stoker::_utils::to_enum<stoker::session::starting_policy_t>(str);
+        r = stoker::_utils::to_enum<stoker::starting_policy_t>(str);
         return true;
     }
 
@@ -73,16 +73,32 @@ bool from_value<stoker::session::starting_policy_t>(const value::ref & v, stoker
 }
 
 template<>
-bool from_value<stoker::session::watchdog_policy_t>(const value::ref & v, stoker::session::watchdog_policy_t & r)
+bool from_value<stoker::watchdog_policy_t>(const value::ref & v, stoker::watchdog_policy_t & r)
 {
     if(std::string str; from_value(v, str))
     {
-        r = stoker::_utils::to_enum<stoker::session::watchdog_policy_t>(str);
+        r = stoker::_utils::to_enum<stoker::watchdog_policy_t>(str);
         return true;
     }
 
     return false;
 }
+
+template<>
+value::ref to_value<stoker::starting_policy_t>(const document::ref & d, const value::ref & v, const stoker::starting_policy_t & r)
+{ return to_value(d, v, std::string{ stoker::_utils::to_string(r) }); }
+
+template<>
+value::ref to_value<stoker::watchdog_policy_t>(const document::ref & d, const value::ref & v, const stoker::watchdog_policy_t & r)
+{ return to_value(d, v, std::string{ stoker::_utils::to_string(r) }); }
+
+template<>
+value::ref to_value<std::chrono::milliseconds>(const document::ref & d, const value::ref & v, const std::chrono::milliseconds & r)
+{ return to_value(d, v, r.count()); }
+
+template<>
+value::ref to_value<std::chrono::seconds>(const document::ref & d, const value::ref & v, const std::chrono::seconds & r)
+{ return to_value(d, v, r.count()); }
 
 }}
 
@@ -133,11 +149,10 @@ std::vector<std::string_view> split(const std::string & input, const std::string
 
 struct session::_private
 {
-#define _GET_PROPERTY(prop_name) that->get_property<property_id(prop_name)>(prop_name)
-
-    _private(session * that, bool floating)
+    _private(session * that, bool floating, const std::string & owner)
         : that(that)
         , m_floating(floating)
+        , m_owner(owner)
         , m_proc(metacall::object::make<process>(that->app()))
         , m_stopping_timer(metacall::object::make<metacall::timer>(that->app()))
         , m_restart_timer(metacall::object::make<metacall::timer>(that->app()))
@@ -172,7 +187,10 @@ struct session::_private
         });
 
         that->app()->connect(m_stopping_timer.get(), &metacall::timer::trigger, m_proc.get(), &process::kill);
-        that->app()->connect(m_restart_timer.get(), &metacall::timer::trigger, that, &session::start);
+        that->app()->connect(m_restart_timer.get(), &metacall::timer::trigger, that, [this, that](){
+            if(m_status == status_t::running)
+                that->start();
+        });
         that->app()->connect(m_log_saver_timer.get(), &metacall::timer::trigger, that, &session::flush_logs);
         that->app()->connect(m_log_clearer_timer.get(), &metacall::timer::trigger, that, &session::clear_cached_logs);
         that->app()->connect(m_auto_abort_timer.get(), &metacall::timer::trigger, that, [that](){ that->stop(true); });
@@ -188,6 +206,7 @@ struct session::_private
     session * that;
 
     bool m_floating = false;
+    std::string m_owner;
     status_t m_status = status_t::none;
     void set_status(status_t v)
     {
@@ -199,8 +218,8 @@ struct session::_private
                 break;
             case status_t::running:
             case status_t::stopped:
-                if(_GET_PROPERTY(constant::property_log_cache_auto_clear_enabled) &&  v == status_t::ready)
-                    m_log_clearer_timer->start(_GET_PROPERTY(constant::property_log_cache_auto_clear_delay), 1);
+                if(that->get_property<constant::property_log_cache_auto_clear_enabled>() &&  v == status_t::ready)
+                    m_log_clearer_timer->start(that->get_property<constant::property_log_cache_auto_clear_delay>(), 1);
                 break;
             case status_t::ready:
                 if(v == status_t::running)
@@ -221,25 +240,39 @@ struct session::_private
     std::shared_ptr<metacall::timer> m_auto_abort_timer;
 
 #ifdef _LOGGING_SIMULATION_TIMER
-        std::shared_ptr<metacall::timer> m_test_timer;
+    std::shared_ptr<metacall::timer> m_test_timer;
 #endif
-    std::unordered_map<std::string, property_t> m_properties{
-        { constant::property_user, property<property_id(constant::property_user)>::type{ } },
-        { constant::property_env_var, property<property_id(constant::property_env_var)>::type{ } },
-        { constant::property_run_dir, property<property_id(constant::property_run_dir)>::type{ } },
-        { constant::property_command, property<property_id(constant::property_command)>::type{ } },
-        { constant::property_starting_policy, property<property_id(constant::property_starting_policy)>::type{ starting_policy_t::manual } },
-        { constant::property_watchdog_policy, property<property_id(constant::property_watchdog_policy)>::type{ watchdog_policy_t::none } },
-        { constant::property_watchdog_restart_delay, property<property_id(constant::property_watchdog_restart_delay)>::type{ std::chrono::milliseconds(500) } },
-        { constant::property_log_cache_lines, property<property_id(constant::property_log_cache_lines)>::type{ 50 } },
-        { constant::property_logging_file, property<property_id(constant::property_logging_file)>::type{ } },
-        { constant::property_logging_saving_enabled, property<property_id(constant::property_logging_saving_enabled)>::type{ false } },
-        { constant::property_logging_saving_interval, property<property_id(constant::property_logging_saving_interval)>::type{ std::chrono::milliseconds(1000) } },
-        { constant::property_stopping_abort, property<property_id(constant::property_stopping_abort)>::type{ false } },
-        { constant::property_log_cache_auto_clear_enabled, property<property_id(constant::property_log_cache_auto_clear_enabled)>::type{ false } },
-        { constant::property_log_cache_auto_clear_delay, property<property_id(constant::property_log_cache_auto_clear_delay)>::type{ std::chrono::minutes(10) } },
-        { constant::property_stopping_auto_abort_enabled, property<property_id(constant::property_stopping_auto_abort_enabled)>::type{ false } },
-        { constant::property_stopping_auto_abort_timeout, property<property_id(constant::property_stopping_auto_abort_timeout)>::type{ std::chrono::seconds(5) } },
+
+    struct property_data_t
+    {
+        enum class setter_rule_t
+        {
+            admin,
+            admin_or_owner,
+        } setter_rule;
+
+        property_t value;
+        std::string description;
+        std::vector<property_t> available_values;
+    };
+
+    std::unordered_map<std::string, property_data_t> m_properties{
+        { std::string{ constant::property_user.str() }, { property_data_t::setter_rule_t::admin, property<constant::property_user>::type{ m_owner }, "The runner user.", { } } },
+        { std::string{ constant::property_env_var.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_env_var>::type{ }, "Set environment variable for the process.", { } } },
+        { std::string{ constant::property_run_dir.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_run_dir>::type{ }, "Running directory of the process.", { } } },
+        { std::string{ constant::property_command.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_command>::type{ }, "Command and its arguments to start the process.", { } } },
+        { std::string{ constant::property_starting_policy.str() }, { property_data_t::setter_rule_t::admin, property<constant::property_starting_policy>::type{ starting_policy_t::manual }, "Session starting policy.", { starting_policy_t::manual, starting_policy_t::auto_start } } },
+        { std::string{ constant::property_watchdog_policy.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_watchdog_policy>::type{ watchdog_policy_t::none }, "Session watchdog policy.", { watchdog_policy_t::none, watchdog_policy_t::restart } } },
+        { std::string{ constant::property_watchdog_restart_delay.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_watchdog_restart_delay>::type{ std::chrono::milliseconds(500) }, "Delay before restarting the process.", { } } },
+        { std::string{ constant::property_logging_file.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_logging_file>::type{ }, "Path of the logfile.", { } } },
+        { std::string{ constant::property_logging_saving_enabled.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_logging_saving_enabled>::type{ false }, "Enable writing the logfile.", { } } },
+        { std::string{ constant::property_logging_saving_interval.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_logging_saving_interval>::type{ std::chrono::milliseconds(1000) }, "Log flushing interval.", { } } },
+        { std::string{ constant::property_log_cache_lines.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_log_cache_lines>::type{ 50 }, "Number of log lines to be cached.", { } } },
+        { std::string{ constant::property_log_cache_auto_clear_enabled.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_log_cache_auto_clear_enabled>::type{ false }, "Enable auto clearing the log cache of the session.", { } } },
+        { std::string{ constant::property_log_cache_auto_clear_delay.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_log_cache_auto_clear_delay>::type{ std::chrono::minutes(10) }, "Delay of auto clearing the log cache of the session.", { } } },
+        { std::string{ constant::property_stopping_abort.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_stopping_abort>::type{ false }, "Stop the session always with aborting of the process.", { } } },
+        { std::string{ constant::property_stopping_auto_abort_enabled.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_stopping_auto_abort_enabled>::type{ false }, "Enable auto aborting of the process.", { } } },
+        { std::string{ constant::property_stopping_auto_abort_timeout.str() }, { property_data_t::setter_rule_t::admin_or_owner, property<constant::property_stopping_auto_abort_timeout>::type{ std::chrono::seconds(5) }, "Timeout befor auto aborting is activated.", { } } },
     };
 
     std::string m_base_log_file;
@@ -261,27 +294,31 @@ struct session::_private
         that->log(ch, now, str);
 
         m_logs.push_back({false, now, ch, str});
-        if(m_logs.size() > _GET_PROPERTY(constant::property_log_cache_lines))
+        if(m_logs.size() > that->get_property<constant::property_log_cache_lines>())
         {
             if(!m_logs.front().saved)
                 that->flush_logs();
 
             m_logs.pop_front();
         }
-        if(m_logging_active && _GET_PROPERTY(constant::property_logging_saving_enabled) && !m_log_saver_timer->active())
-            m_log_saver_timer->start(_GET_PROPERTY(constant::property_logging_saving_interval), 1);
+        if(m_logging_active && that->get_property<constant::property_logging_saving_enabled>() && !m_log_saver_timer->active())
+            m_log_saver_timer->start(that->get_property<constant::property_logging_saving_interval>(), 1);
     }
 
     void apply_watchdog()
     {
-        switch(_GET_PROPERTY(constant::property_watchdog_policy))
+        switch(that->get_property<constant::property_watchdog_policy>())
         {
+        case watchdog_policy_t::restart:
+            if(m_status == status_t::running)
+            {
+                add_log_line(io_channel_t::log, "watchdog: auto restart");
+                m_restart_timer->start(that->get_property<constant::property_watchdog_restart_delay>(), 1);
+                break;
+            }
+            [[fallthrough]];
         case watchdog_policy_t::none:
             set_status(status_t::ready);
-            break;
-        case watchdog_policy_t::restart:
-            add_log_line(io_channel_t::log, "watchdog: auto restart");
-            m_restart_timer->start(_GET_PROPERTY(constant::property_watchdog_restart_delay), 1);
             break;
         }
     }
@@ -290,7 +327,7 @@ struct session::_private
     {
         m_logging_active = false;
         if(auto log_file = this->log_file();
-            !_GET_PROPERTY(constant::property_logging_file).empty())
+            !that->get_property<constant::property_logging_file>().empty())
         {
             std::filesystem::path log_path{ log_file };
             if(auto log_dir = log_path.parent_path(); !log_dir.empty() &&
@@ -300,7 +337,7 @@ struct session::_private
             else if(!std::filesystem::is_directory(log_path.parent_path()) &&
                     !std::filesystem::create_directories(log_dir))
                 that->error("coud not create log directory: " + log_dir.string());
-            else if(_GET_PROPERTY(constant::property_logging_saving_enabled))
+            else if(that->get_property<constant::property_logging_saving_enabled>())
             {
                 if(std::ofstream file(log_file, std::ofstream::app); !file.is_open())
                     that->error("coud not create log file: " + log_file);
@@ -314,11 +351,11 @@ struct session::_private
 
     const std::string & log_file()
     {
-        const std::string & path = _GET_PROPERTY(constant::property_logging_file);
+        const std::string & path = that->get_property<constant::property_logging_file>();
         return !path.empty() ? path : m_base_log_file;
     }
 
-    template<property_id_t id>
+    template<auto id>
     bool try_get_from_json(const _serializer::json::object::ref & o, const std::string & name)
     {
         if(auto v = o->member(name))
@@ -334,14 +371,43 @@ struct session::_private
         return false;
     }
 
-#undef _GET_PROPERTY
+    template<auto id>
+    bool try_get_from_json(const _serializer::json::object::ref & o)
+    { return try_get_from_json<id>(o, std::string{ id.str() }); }
+
+    struct property_permission_t
+    {
+        bool visible;
+        bool has_setter;
+    };
+
+    property_permission_t get_property_permission(const property_data_t & data, const user_t & user) const
+    {
+        const bool visible = user.name.empty() || user.admin || user.name == m_owner || that->get_property<constant::property_user>() == user.name;
+        const auto admin_or_owner = (user.name.empty() ||
+                                     user.admin ||
+                                     (user.name == m_owner &&
+                                      that->get_property<constant::property_starting_policy>() == starting_policy_t::manual));
+
+        return {
+            visible,
+            (data.setter_rule == property_data_t::setter_rule_t::admin && user.admin) ||
+                (data.setter_rule == property_data_t::setter_rule_t::admin_or_owner && admin_or_owner)
+        };
+    }
+
+    property_permission_t get_property_permission(const std::string & name, const user_t & user) const
+    {
+        if(auto it = m_properties.find(name); it != m_properties.end())
+            return get_property_permission(it->second, user);
+
+        return { false, false };
+    }
 };
 
-#define _GET_PROPERTY(prop_name) this->get_property<property_id(prop_name)>(prop_name)
-
-session::session(bool floating, const std::shared_ptr<metacall::application> & app)
+session::session(bool floating, const std::string & owner, const std::shared_ptr<metacall::application> & app)
     : metacall::object(app)
-    , p(new _private(this, floating))
+    , p(new _private(this, floating, owner))
 { }
 
 session::~session() = default;
@@ -349,7 +415,10 @@ session::~session() = default;
 bool session::floating() const
 { return p->m_floating; }
 
-bool session::load(std::istream & strm, bool admin)
+std::string session::owner() const
+{ return p->m_owner; }
+
+bool session::load(std::istream & strm, const user_t & user)
 {
     auto doc = _serializer::json::make_document();
     if(!doc->content(strm))
@@ -368,29 +437,13 @@ bool session::load(std::istream & strm, bool admin)
 
     try
     {
-        if(admin)
-        {
-            p->try_get_from_json<property_id(property_starting_policy)>(obj, property_starting_policy);
-            p->try_get_from_json<property_id(property_user)>(obj, property_user);
-        }
-
-        if(admin || _GET_PROPERTY(constant::property_starting_policy) == starting_policy_t::manual)
-        {
-            p->try_get_from_json<property_id(property_env_var)>(obj, property_env_var);
-            p->try_get_from_json<property_id(property_run_dir)>(obj, property_run_dir);
-            p->try_get_from_json<property_id(property_command)>(obj, property_command);
-            p->try_get_from_json<property_id(property_watchdog_policy)>(obj, property_watchdog_policy);
-            p->try_get_from_json<property_id(property_watchdog_restart_delay)>(obj, property_watchdog_restart_delay);
-            p->try_get_from_json<property_id(property_logging_saving_interval)>(obj, property_logging_saving_interval);
-            p->try_get_from_json<property_id(property_logging_saving_enabled)>(obj, property_logging_saving_enabled);
-            p->try_get_from_json<property_id(property_stopping_abort)>(obj, property_stopping_abort);
-            p->try_get_from_json<property_id(property_log_cache_lines)>(obj, property_log_cache_lines);
-            p->try_get_from_json<property_id(property_logging_file)>(obj, property_logging_file);
-            p->try_get_from_json<property_id(property_log_cache_auto_clear_delay)>(obj, property_log_cache_auto_clear_delay);
-            p->try_get_from_json<property_id(property_log_cache_auto_clear_enabled)>(obj, property_log_cache_auto_clear_enabled);
-            p->try_get_from_json<property_id(property_stopping_auto_abort_timeout)>(obj, property_stopping_auto_abort_timeout);
-            p->try_get_from_json<property_id(property_stopping_auto_abort_enabled)>(obj, property_stopping_auto_abort_enabled);
-        }
+        for(auto & prop : p->m_properties)
+            if(p->get_property_permission(prop.first, user).has_setter)
+                if(auto v = obj->member(prop.first))
+                    property_visitor<session_properties>::visit(prop.second.value, property_hash(prop.first), [&](auto && prop, auto & val){
+                        (void)prop;
+                        _serializer::json::from_value(v, val);
+                    });
     }
     catch(std::exception &e)
     {
@@ -402,177 +455,112 @@ bool session::load(std::istream & strm, bool admin)
     return true;
 }
 
-bool session::save(std::ostream & strm, bool pretty)
+bool session::save(std::ostream & strm, const user_t &, bool pretty)
 {
     using namespace stoker::constant;
 
     auto doc = _serializer::json::make_document();
     auto obj = doc->as_object();
 
-    for(auto p : p->m_properties)
-        switch(property_id(p.first))
-        {
-        case property_id(property_user):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_user)>(p.second)));
-            break;
-        case property_id(property_env_var):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_env_var)>(p.second)));
-            break;
-        case property_id(property_run_dir):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_run_dir)>(p.second)));
-            break;
-        case property_id(property_command):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_command)>(p.second)));
-            break;
-        case property_id(property_starting_policy):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), std::string{ _utils::to_string(stoker::get_property<property_id(property_starting_policy)>(p.second)) }));
-            break;
-        case property_id(property_watchdog_policy):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), std::string{ _utils::to_string(stoker::get_property<property_id(property_watchdog_policy)>(p.second)) }));
-            break;
-        case property_id(property_watchdog_restart_delay):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_watchdog_restart_delay)>(p.second).count()));
-            break;
-        case property_id(property_logging_file):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_logging_file)>(p.second)));
-            break;
-        case property_id(property_logging_saving_interval):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_logging_saving_interval)>(p.second).count()));
-            break;
-        case property_id(property_logging_saving_enabled):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_logging_saving_enabled)>(p.second)));
-            break;
-        case property_id(property_log_cache_lines):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_log_cache_lines)>(p.second)));
-            break;
-        case property_id(property_log_cache_auto_clear_enabled):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_log_cache_auto_clear_enabled)>(p.second)));
-            break;
-        case property_id(property_log_cache_auto_clear_delay):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_log_cache_auto_clear_delay)>(p.second).count()));
-            break;
-        case property_id(property_stopping_abort):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_stopping_abort)>(p.second)));
-            break;
-        case property_id(property_stopping_auto_abort_enabled):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_stopping_auto_abort_enabled)>(p.second)));
-            break;
-        case property_id(property_stopping_auto_abort_timeout):
-            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), stoker::get_property<property_id(property_stopping_auto_abort_timeout)>(p.second).count()));
-            break;
-        }
+    for(const auto & p : p->m_properties)
+        property_visitor<session_properties>::visit(p.second.value, property_hash(p.first), [&](const auto &, const auto & v){
+            obj->add(p.first, _serializer::json::to_value(doc, _serializer::json::make_value(doc), v));
+        });
 
     return pretty ? doc->content_pretty(strm) : doc->content(strm);
 }
 
-bool session::set_property(const std::string & name, bool admin, const property_t & v)
+bool session::check_property_setter(const std::string & name, const user_t & user) const
 {
+    return p->get_property_permission(name, user).has_setter;
+}
+
+bool session::set_property(const std::string & name, const user_t & user, const property_t & v)
+{
+    if(!check_property_setter(name, user))
+        return false;
+
     using namespace stoker::constant;
 
-    switch(property_id(name))
+    switch(property_hash(name))
     {
-    case property_id(property_user):
-    case property_id(property_starting_policy):
-        if(!admin)
-            return false;
+    case property_user:
+    case property_starting_policy:
+    case property_env_var:
+    case property_run_dir:
+    case property_command:
+    case property_watchdog_policy:
+    case property_watchdog_restart_delay:
+    case property_logging_file:
+        p->m_properties[name].value = v;
         break;
-    case property_id(property_env_var):
-    case property_id(property_run_dir):
-    case property_id(property_command):
-    case property_id(property_watchdog_policy):
-    case property_id(property_watchdog_restart_delay):
-    case property_id(property_logging_file):
-    case property_id(property_logging_saving_interval):
-    case property_id(property_logging_saving_enabled):
-    case property_id(property_log_cache_lines):
-    case property_id(property_log_cache_auto_clear_enabled):
-    case property_id(property_log_cache_auto_clear_delay):
-    case property_id(property_stopping_abort):
-    case property_id(property_stopping_auto_abort_enabled):
-    case property_id(property_stopping_auto_abort_timeout):
-        if(!admin && get_property<property_id(property_starting_policy)>(property_starting_policy) != starting_policy_t::manual)
-            return false;
-        break;
-    }
-    switch(property_id(name))
-    {
-    case property_id(property_user):
-    case property_id(property_starting_policy):
-    case property_id(property_env_var):
-    case property_id(property_run_dir):
-    case property_id(property_command):
-    case property_id(property_watchdog_policy):
-    case property_id(property_watchdog_restart_delay):
-    case property_id(property_logging_file):
-        p->m_properties[name] = v;
-        break;
-    case property_id(property_logging_saving_interval):
-        p->m_properties[name] = v;
-        if(p->m_logging_active && get_property<property_id(property_logging_saving_enabled)>(property_logging_saving_enabled) &&
+    case property_logging_saving_interval:
+        p->m_properties[name].value = v;
+        if(p->m_logging_active && get_property<property_logging_saving_enabled>() &&
             p->m_log_saver_timer->active())
         {
             p->m_log_saver_timer->stop();
-            p->m_log_saver_timer->start(_GET_PROPERTY(constant::property_logging_saving_interval), 1);
+            p->m_log_saver_timer->start(get_property<property_logging_saving_interval>(), 1);
         }
         break;
-    case property_id(property_logging_saving_enabled):
-        p->m_properties[name] = v;
+    case property_logging_saving_enabled:
+        p->m_properties[name].value = v;
         break;
-    case property_id(property_log_cache_lines):
-        if( stoker::get_property<property_id(property_log_cache_lines)>(p->m_properties[name] = v) < p->m_logs.size())
+    case property_log_cache_lines:
+        if( stoker::get_property<property_log_cache_lines>(p->m_properties[name].value = v) < p->m_logs.size())
         {
             flush_logs();
-            p->m_logs.erase(p->m_logs.begin(), std::next(p->m_logs.begin(), p->m_logs.size() - _GET_PROPERTY(constant::property_log_cache_lines)));
+            p->m_logs.erase(p->m_logs.begin(), std::next(p->m_logs.begin(), p->m_logs.size() - this->get_property<property_log_cache_lines>()));
         }
         break;
-    case property_id(property_log_cache_auto_clear_enabled):
+    case property_log_cache_auto_clear_enabled:
     {
         auto & prop = p->m_properties[name];
-        auto cur_v = stoker::get_property<property_id(property_log_cache_auto_clear_enabled)>(prop);
-        auto new_v = stoker::get_property<property_id(property_log_cache_auto_clear_enabled)>(v);
+        auto cur_v = stoker::get_property<property_log_cache_auto_clear_enabled>(prop.value);
+        auto new_v = stoker::get_property<property_log_cache_auto_clear_enabled>(v);
         if(!cur_v && new_v && p->m_status == status_t::stopped)
-            p->m_log_clearer_timer->start(get_property<property_id(property_log_cache_auto_clear_delay)>(property_log_cache_auto_clear_delay), 1);
+            p->m_log_clearer_timer->start(get_property<property_log_cache_auto_clear_delay>(), 1);
         if(cur_v && !new_v)
             p->m_log_clearer_timer->stop();
 
-        p->m_properties[name] = v;
+        p->m_properties[name].value = v;
     }
         break;
-    case property_id(property_log_cache_auto_clear_delay):
-        if(auto & prop = p->m_properties[name]; prop != v)
+    case property_log_cache_auto_clear_delay:
+        if(auto & prop = p->m_properties[name]; prop.value != v)
         {
-            prop = v;
+            prop.value = v;
             if(p->m_log_clearer_timer->active())
             {
                 p->m_log_clearer_timer->stop();
-                p->m_log_clearer_timer->start(stoker::get_property<property_id(property_log_cache_auto_clear_delay)>(prop), 1);
+                p->m_log_clearer_timer->start(stoker::get_property<property_log_cache_auto_clear_delay>(prop.value), 1);
             }
         }
         break;
-    case property_id(property_stopping_abort):
-        p->m_properties[name] = v;
+    case property_stopping_abort:
+        p->m_properties[name].value = v;
         break;
-    case property_id(property_stopping_auto_abort_enabled):
+    case property_stopping_auto_abort_enabled:
     {
         auto & prop = p->m_properties[name];
-        auto cur_v = stoker::get_property<property_id(property_stopping_auto_abort_enabled)>(prop);
-        auto new_v = stoker::get_property<property_id(property_stopping_auto_abort_enabled)>(v);
+        auto cur_v = stoker::get_property<property_stopping_auto_abort_enabled>(prop.value);
+        auto new_v = stoker::get_property<property_stopping_auto_abort_enabled>(v);
         if(!cur_v && new_v && p->m_status == status_t::stopped)
-            p->m_auto_abort_timer->start(_GET_PROPERTY(property_stopping_auto_abort_timeout), 1);
+            p->m_auto_abort_timer->start(get_property<property_stopping_auto_abort_timeout>(), 1);
         if(cur_v && !new_v)
             p->m_auto_abort_timer->stop();
 
-        p->m_properties[name] = v;
+        p->m_properties[name].value = v;
     }
         break;
-    case property_id(property_stopping_auto_abort_timeout):
-        if(auto & prop = p->m_properties[name]; prop != v)
+    case property_stopping_auto_abort_timeout:
+        if(auto & prop = p->m_properties[name]; prop.value != v)
         {
-            prop = v;
+            prop.value = v;
             if(p->m_auto_abort_timer->active())
             {
                 p->m_auto_abort_timer->stop();
-                p->m_auto_abort_timer->start(stoker::get_property<property_id(property_stopping_auto_abort_timeout)>(prop), 1);
+                p->m_auto_abort_timer->start(stoker::get_property<property_stopping_auto_abort_timeout>(prop.value), 1);
             }
         }
         break;
@@ -581,12 +569,32 @@ bool session::set_property(const std::string & name, bool admin, const property_
     return true;
 }
 
-const session::property_t & session::get_property(const std::string & name)
+const session::property_t & session::get_property(const std::string & name) const
 {
     if(auto it = p->m_properties.find(name); it != p->m_properties.end())
-        return it->second;
+        return it->second.value;
 
     throw std::runtime_error("unexpected: unknown property");
+}
+
+bool session::for_each_properties(const user_t &user, std::function<bool(const std::string_view & name, const property_t & value)> func) const
+{
+    for(const auto & prop : p->m_properties)
+        if(p->get_property_permission(prop.second, user).visible)
+            if(!func(prop.first, prop.second.value))
+                return false;
+
+    return true;
+}
+
+bool session::for_each_properties(const user_t & user, std::function<bool(const std::string_view & name, const property_t & value, bool has_setter, const std::vector<property_t> & available, const std::string_view & description)> func) const
+{
+    for(const auto & prop : p->m_properties)
+        if(auto perm = p->get_property_permission(prop.second, user); perm.visible)
+            if(!func(prop.first, prop.second.value, perm.has_setter, prop.second.available_values, prop.second.description))
+                return false;
+
+    return true;
 }
 
 void session::base_log_file(const std::string & v)
@@ -604,15 +612,15 @@ bool session::for_each_logs(std::function<bool(io_channel_t, std::chrono::system
 bool session::flush_logs()
 {
     if(!p->m_logging_active ||
-       !_GET_PROPERTY(constant::property_logging_saving_enabled) ||
-       (p->m_base_log_file.empty() && _GET_PROPERTY(constant::property_logging_file).empty()))
+        !this->get_property<constant::property_logging_saving_enabled>() ||
+        (p->m_base_log_file.empty() && get_property<constant::property_logging_file>().empty()))
         return true;
 
     p->m_log_saver_timer->stop();
 
     std::ofstream file;
 
-    auto log_file = !_GET_PROPERTY(constant::property_logging_file).empty() ? _GET_PROPERTY(constant::property_logging_file) : p->m_base_log_file;
+    auto log_file = !get_property<constant::property_logging_file>().empty() ? get_property<constant::property_logging_file>() : p->m_base_log_file;
 
     for(auto & log : p->m_logs)
         if(!log.saved)
@@ -638,16 +646,15 @@ bool session::flush_logs()
     return true;
 }
 
-bool session::clear_cached_logs()
+void session::clear_cached_logs()
 {
     flush_logs();
     p->m_logs.clear();
-    return true;
 }
 
 bool session::activate()
 {
-    switch(_GET_PROPERTY(constant::property_starting_policy))
+    switch(this->get_property<constant::property_starting_policy>())
     {
     case starting_policy_t::manual:
         break;
@@ -662,17 +669,17 @@ bool session::activate()
 
 bool session::start()
 {
-    if(!_GET_PROPERTY(constant::property_command).size())
+    if(!this->get_property<constant::property_command>().size())
     {
         error("missing command");
         return false;
     }
 
-    if(!p->m_proc->start(_GET_PROPERTY(constant::property_user),
-                         _GET_PROPERTY(constant::property_env_var),
-                         _GET_PROPERTY(constant::property_run_dir),
-                         _GET_PROPERTY(constant::property_command).front(),
-                         _GET_PROPERTY(constant::property_command)))
+    if(!p->m_proc->start(this->get_property<constant::property_user>(),
+                         this->get_property<constant::property_env_var>(),
+                         this->get_property<constant::property_run_dir>(),
+                         this->get_property<constant::property_command>().front(),
+                         this->get_property<constant::property_command>()))
         return false;
 
     p->set_status(status_t::running);
@@ -683,7 +690,7 @@ bool session::start()
 
 bool session::stop(bool abort)
 {
-    if(abort || _GET_PROPERTY(constant::property_stopping_abort))
+    if(abort || get_property<constant::property_stopping_abort>())
     {
         p->set_status(status_t::stopped);
         if(!p->m_proc->kill())
@@ -697,8 +704,8 @@ bool session::stop(bool abort)
             if(!p->m_proc->terminate())
                 return false;
 
-            if(_GET_PROPERTY(constant::property_stopping_auto_abort_enabled))
-                p->m_auto_abort_timer->start(_GET_PROPERTY(constant::property_stopping_auto_abort_timeout), 1);
+            if(get_property<constant::property_stopping_auto_abort_enabled>())
+                p->m_auto_abort_timer->start(get_property<constant::property_stopping_auto_abort_timeout>(), 1);
         }
     }
 
@@ -747,7 +754,5 @@ void session::aborted()
 
 void session::error(const std::string & str)
 { app()->emit(this, &session::error, str); }
-
-#undef _GET_PROPERTY
 
 }
